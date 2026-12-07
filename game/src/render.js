@@ -4,8 +4,10 @@ import { keeperPosition, wallReach } from './physics.js';
 const AZURE = '#329aff';
 const EMBER = '#ff5548';
 const WHITE = '#edfff9';
-const STAND_TOP = [[0, 283], [230, 272], [551, 261], [895, 229], [1117, 209], [1280, 215]];
-const STAND_BASE = [[0, 435], [230, 396], [551, 372], [895, 319], [1117, 284], [1280, 285]];
+const OUTFIELD_SCALE = 1.3;
+const KEEPER_SCALE = 1.35;
+const STAND_TOP = [[0, 168], [230, 168], [551, 168], [895, 168], [1117, 168], [1280, 168]];
+const STAND_BASE = [[0, 250], [230, 250], [551, 250], [895, 250], [1117, 250], [1280, 250]];
 
 function poly(ctx, vertices, fill, stroke, width = 1) {
   ctx.beginPath();
@@ -30,26 +32,25 @@ const hash = n => ((Math.imul(n + 73, 1597334677) ^ Math.imul(n + 29, 3812015801
 
 export function makeCamera(distance) {
   const start = 105 - distance;
-  const planes = [
-    [-4, 100, 442, 29], [0, 132, 452, 32], [52.5, 234, 528, 47],
-    [start - 6, 318, 560, 63], [start, 376, 565, 72],
-    [start + WALL_DISTANCE, 575, 545, 80], [105, 1062, 470, 84], [109, 1154, 456, 83],
-  ];
+  const far = { left: 219, right: 1061, y: 269 };
+  const near = { left: 72, right: 1208, y: 635 };
+  const nearWeight = (far.right - far.left) / (near.right - near.left);
+  const depth = x => mix(1, nearWeight, (x + 34) / 68);
+  const heightScale = x => 17.4 / depth(x);
+
   function world(x, y, z) {
-    const i = Math.max(0, planes.findIndex((plane, i) => i < planes.length - 1 && z <= planes[i + 1][0]));
-    const a = planes[z > 109 ? planes.length - 2 : i];
-    const b = planes[z > 109 ? planes.length - 1 : i + 1];
-    const t = (z - a[0]) / (b[0] - a[0]);
-    const perspective = clamp(z / 105, 0, 1);
-    const horizontal = z < 48 ? mix(-54, 13, z / 48) : mix(13, 193, (z - 48) / 57);
-    const lateral = mix(x / 34, Math.tanh(x / 6.1), clamp((z - 21) / 24, 0, 1));
-    return [mix(a[1], b[1], t) + horizontal * lateral,
-      mix(a[2], b[2], t) + x * mix(3.6, 6.75, perspective) - y * mix(a[3], b[3], t)];
+    const across = (x + 34) / 68;
+    const weight = depth(x);
+    // Interpolate homogeneous screen coordinates before dividing by depth.
+    const left = mix(far.left, near.left * nearWeight, across);
+    const ground = mix(far.y, near.y * nearWeight, across);
+    return [(left + (far.right - far.left) * z / 105) / weight,
+      ground / weight - y * heightScale(x)];
   }
   return {
     world,
     kick: (x, y, z) => world(x, y, start + z),
-    scale: z => mix(.43, 1, clamp((start + z) / 104, 0, 1)),
+    scale: x => heightScale(x) * .019,
   };
 }
 
@@ -61,10 +62,8 @@ function groundCurve(camera, x, z, rx, rz, from = 0, to = Math.PI * 2) {
 }
 
 function fieldStrip(camera, from, to, halfWidth = 34) {
-  const segments = Math.max(2, Math.ceil((to - from) / 2));
-  const edge = Array.from({ length: segments + 1 }, (_, i) => mix(from, to, i / segments));
-  return [...edge.map(z => camera.world(-halfWidth, 0, z)),
-    ...edge.reverse().map(z => camera.world(halfWidth, 0, z))];
+  return [[-halfWidth, from], [-halfWidth, to], [halfWidth, to], [halfWidth, from]]
+    .map(([x, z]) => camera.world(x, 0, z));
 }
 
 function paintPenaltyArea(ctx, camera, goal, direction) {
@@ -135,9 +134,8 @@ function paintStadium(ctx, stage) {
   const lower = STAND_BASE;
   poly(ctx, [...upper, ...[...lower].reverse()], '#0b1b28');
   line(ctx, upper, '#5b7283', 3);
-  poly(ctx, [[0, 263], [290, 251], [590, 246], [800, 223], [1140, 183], [1280, 191],
-    ...[...upper].reverse()], '#101d31');
-  line(ctx, [[0, 263], [290, 251], [590, 246], [800, 223], [1140, 183], [1280, 191]], '#344961', 2);
+  poly(ctx, [[0, 154], [1280, 154], [1280, 168], [0, 168]], '#101d31');
+  line(ctx, [[0, 154], [1280, 154]], '#344961', 2);
   for (let i = 1; i < 10; i++) {
     const t = i / 10;
     line(ctx, upper.map(([x, y], j) => [x, mix(y, lower[j][1], t)]), i % 3 ? '#263c4a' : '#4a5a63', i % 3 ? 2 : 4);
@@ -155,11 +153,10 @@ function paintStadium(ctx, stage) {
   }
   ctx.globalAlpha = 1;
   for (const x of [48, 289, 530, 795, 1037, 1235]) {
-    const y = 290 - x * .059;
-    poly(ctx, [[x, y], [x + 7, y], [x + 28, y + 74], [x + 15, y + 77]], '#0a1724a8');
+    poly(ctx, [[x, 170], [x + 7, 170], [x + 12, 248], [x + 2, 248]], '#0a1724a8');
   }
-  paintFloodlights(ctx, 206, 173, 67);
-  paintFloodlights(ctx, 1124, 154, 88);
+  paintFloodlights(ctx, 268, 130, 72);
+  paintFloodlights(ctx, 1008, 130, 72);
   line(ctx, lower, '#b1e4e2', 3);
   line(ctx, lower.map(([x, y]) => [x, y + 10]), '#2b6876', 7);
 }
@@ -169,8 +166,7 @@ function paintPitch(ctx, camera, stage) {
   grass.addColorStop(0, '#163f31');
   grass.addColorStop(.47, '#176345');
   grass.addColorStop(1, '#0c352d');
-  const surround = [[0, 437], [264, 378], [563, 354], [863, 302], [1083, 286],
-    [1280, 285], [1280, 800], [0, 800]];
+  const surround = [[0, 257], [1280, 257], [1280, 800], [0, 800]];
   poly(ctx, surround, grass);
   const outer = fieldStrip(camera, 0, 105);
   poly(ctx, outer, '#195940');
@@ -205,6 +201,8 @@ function paintPitch(ctx, camera, stage) {
 
   for (const x of [-34, 34]) for (const z of [0, 105]) {
     const [px, py] = camera.world(x, 0, z);
+    const inward = (z === 0 ? 0 : Math.PI) + (x * (z === 0 ? 1 : -1) > 0 ? Math.PI / 2 : 0);
+    line(ctx, groundCurve(camera, x, z, 1.15, 1.15, inward, inward + Math.PI / 2), '#d0eee1ab', 1.35);
     line(ctx, [[px, py], [px, py - 23]], '#e6f0cc', 1.5);
     poly(ctx, [[px, py - 23], [px + 11, py - 19], [px, py - 14]], '#eaff78');
   }
@@ -218,9 +216,44 @@ function paintPitch(ctx, camera, stage) {
   }
 }
 
+function paintTouchlineBoards(ctx, camera) {
+  const [left, touchline] = camera.world(34, 0, 0);
+  const [right] = camera.world(34, 0, 105);
+  const top = touchline + 5;
+  const bottom = touchline + 23;
+  const strip = ctx.createLinearGradient(0, bottom, 0, HEIGHT);
+  strip.addColorStop(0, '#102b29');
+  strip.addColorStop(.44, '#12312e');
+  strip.addColorStop(1, '#091d23');
+  ctx.fillStyle = strip;
+  ctx.fillRect(0, bottom, WIDTH, HEIGHT - bottom);
+  for (const y of [bottom + 15, bottom + 47, bottom + 88]) {
+    line(ctx, [[0, y], [WIDTH, y]], '#849e9a20');
+  }
+
+  const ads = [['AZURE', '#a5e6ff'], ['EMBER', '#ffc0ad'],
+    ['FREE KICK CUP', '#f4ffe8'], ['WALL BENDER', '#e3ff91']];
+  const width = (right - left) / 8;
+  ctx.save();
+  ctx.font = '800 13px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < 8; i++) {
+    const x = left + i * width + 2;
+    const [label, color] = ads[i % ads.length];
+    ctx.fillStyle = '#101e28';
+    ctx.fillRect(x, top, width - 4, bottom - top);
+    line(ctx, [[x, top], [x + width - 4, top]], color);
+    line(ctx, [[x, bottom], [x + width - 4, bottom]], '#526b6f');
+    ctx.fillStyle = color;
+    ctx.fillText(label, x + (width - 4) / 2, (top + bottom) / 2);
+  }
+  ctx.restore();
+}
+
 function goalFrame(ctx, camera, z, home) {
   const direction = home ? -1 : 1;
-  const depth = home ? 2.3 : 2;
+  const depth = 4;
   const half = GOAL_WIDTH / 2;
   const project = (x, y, advance = 0) => camera.world(x, y, z + direction * advance);
   const corners = [project(-half, 0), project(-half, GOAL_HEIGHT),
@@ -243,15 +276,15 @@ function goalFrame(ctx, camera, z, home) {
   line(ctx, back, '#b1d8d5c0', home ? 1.8 : 2.5);
   line(ctx, [corners[0], back[0], back[3], corners[3]], '#d5eee5a5', 1.2);
   ctx.lineJoin = 'round';
-  line(ctx, corners, '#c8eaf1', home ? 4 : 6);
-  line(ctx, corners, WHITE, home ? 2 : 3);
+  line(ctx, corners, '#a6d4dd', 5.5);
+  line(ctx, corners, WHITE, 3.25);
 }
 
 let stadium;
 let cacheKey = '';
 
 function stadiumImage(kick, camera) {
-  const key = `${kick.stage.number}:${kick.distance}`;
+  const key = kick.stage.number;
   if (cacheKey !== key) {
     stadium ??= document.createElement('canvas');
     stadium.width = WIDTH;
@@ -259,6 +292,7 @@ function stadiumImage(kick, camera) {
     const ctx = stadium.getContext('2d');
     paintStadium(ctx, kick.stage);
     paintPitch(ctx, camera, kick.stage);
+    paintTouchlineBoards(ctx, camera);
     goalFrame(ctx, camera, 0, true);
     goalFrame(ctx, camera, 105, false);
     cacheKey = key;
@@ -269,7 +303,7 @@ function stadiumImage(kick, camera) {
 function paintPlayer(ctx, at, scale, kit, pose, { num = '', lift = 0, stride = 0, skin = '#d19470', facing = 1 } = {}) {
   const [x, y] = at;
   const airborne = pose === 'jump';
-  ellipse(ctx, x + 8 * scale, y + 3 * scale, (airborne ? 15 : 23) * scale,
+  ellipse(ctx, x + (airborne ? 0 : 8 * scale), y + 3 * scale, (airborne ? 15 : 23) * scale,
     (airborne ? 4 : 6) * scale, airborne ? '#031c187f' : '#031c18a6', -.09);
   ctx.save();
   ctx.translate(x, y - lift);
@@ -329,7 +363,7 @@ function paintPlayer(ctx, at, scale, kit, pose, { num = '', lift = 0, stride = 0
     ctx.save();
     ctx.scale(facing, 1);
     ctx.fillStyle = keep ? '#24302e' : '#f8fffa';
-    ctx.font = 'bold 15px system-ui';
+    ctx.font = 'bold 19px system-ui';
     ctx.textAlign = 'center';
     ctx.fillText(num, 0, -55);
     ctx.restore();
@@ -345,7 +379,7 @@ function paintPlayer(ctx, at, scale, kit, pose, { num = '', lift = 0, stride = 0
 function paintBall(ctx, camera, ball, shine) {
   const [x, y] = camera.kick(ball.x, ball.y, ball.z);
   const [gx, gy] = camera.kick(ball.x, 0, ball.z);
-  const size = 9 + camera.scale(ball.z) * 4;
+  const size = 10 + camera.scale(ball.x) * 5;
   ellipse(ctx, gx, gy, size * (1.15 + ball.y * .23), size * .33, ball.y > .4 ? '#041d1670' : '#041d16bb');
   ctx.save();
   if (shine) {
@@ -386,21 +420,14 @@ function paintFan(ctx, camera, pose, label, shorten) {
   const edges = spread.map(([x, z]) => camera.kick(x, 0, z));
   poly(ctx, [origin, ...edges], '#e6ff6430', '#eaff7480', 1);
   for (const i of [0, 1, 2, 3]) line(ctx, [origin, edges[i]], '#e7ff6770', 1);
-  const [x, y] = camera.kick(target, 0, pose.z - 5);
-  ctx.save();
-  ctx.translate(x + 24, y + 13);
-  ctx.font = '800 13px system-ui';
-  const width = ctx.measureText(label).width + 20;
-  const left = clamp(-width / 2, 17 - x, 1210 - x - width);
-  ctx.fillStyle = '#12231eec';
-  ctx.fillRect(left, -13, width, 24);
-  ctx.fillStyle = '#e8ff9e';
-  ctx.textAlign = 'left';
-  ctx.fillText(label, left + 10, 4);
-  ctx.restore();
+  const anchor = camera.kick(target, 0, pose.z - 6.2);
+  const x = anchor[0] - 165;
+  const y = anchor[1] + 138;
+  line(ctx, [anchor, [anchor[0] - 34, y - 14], [x + 44, y]], '#eaff7460');
+  paintPitchTag(ctx, label, x, y, '#e8ff9e');
 }
 
-function trajectoryPass(ctx, camera, trajectory, limit, far, dashed) {
+function trajectoryPass(ctx, camera, trajectory, limit, far, dashed, bright = false) {
   const plane = far ? WALL_DISTANCE : 0;
   const last = far ? limit : Math.min(WALL_DISTANCE, limit);
   if (last <= plane) return;
@@ -410,10 +437,14 @@ function trajectoryPass(ctx, camera, trajectory, limit, far, dashed) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (dashed) {
-    ctx.setLineDash([8, 9]);
-    line(ctx, points, '#e5f4f5aa', 2.4);
+    ctx.setLineDash(bright ? [11, 8] : [8, 9]);
+    if (bright) line(ctx, points, '#17313bcf', 7);
+    line(ctx, points, bright ? '#ffffff' : '#e5f4f5aa', bright ? 4.5 : 2.4);
   } else {
-    const gradient = ctx.createLinearGradient(365, 0, 1075, 0);
+    const start = trajectory.points[0];
+    const origin = camera.kick(start.x, start.y, start.z);
+    const target = camera.kick(trajectory.goal.x, trajectory.goal.y, trajectory.goal.z);
+    const gradient = ctx.createLinearGradient(origin[0], 0, target[0], 0);
     gradient.addColorStop(0, '#44edff');
     gradient.addColorStop(.57, '#7bfff2');
     gradient.addColorStop(.77, '#e2ffa1');
@@ -451,25 +482,127 @@ function paintWeather(ctx, stage, time) {
   }
 }
 
-function paintDecoy(ctx, camera, x, z, dx, dz, time, offset, num, skin) {
+function decoyRun(x, z, dx, dz, time, offset, num, skin) {
   const phase = time * 1.45 + offset;
   const progress = (1 - Math.cos(phase)) / 2;
   const direction = Math.sin(phase) < 0 ? -1 : 1;
-  const runnerX = x + dx * progress;
-  const runnerZ = z + dz * progress;
-  const at = camera.kick(runnerX, 0, runnerZ);
-  const [nextX, nextY] = camera.kick(runnerX + dx * direction, 0, runnerZ + dz * direction);
-  const length = Math.hypot(nextX - at[0], nextY - at[1]);
-  const ux = (nextX - at[0]) / length;
-  const uy = (nextY - at[1]) / length;
-  const tip = [at[0] + ux * 44, at[1] + uy * 44];
-  const tail = [at[0] + ux * 19, at[1] + uy * 19];
-  const ink = '#8de7f0b0';
+  return {
+    x: x + dx * progress, z: z + dz * progress, dx: dx * direction, dz: dz * direction,
+    num, skin, stride: Math.sin(time * 16 + offset),
+  };
+}
+
+function paintTacticalArrow(ctx, from, toward, offset, range, ink) {
+  const length = Math.hypot(toward[0] - from[0], toward[1] - from[1]);
+  if (length < 1 || range <= offset) return;
+  const ux = (toward[0] - from[0]) / length;
+  const uy = (toward[1] - from[1]) / length;
+  const tip = [from[0] + ux * range, from[1] + uy * range];
+  const tail = [from[0] + ux * offset, from[1] + uy * offset];
   line(ctx, [tail, tip], ink, 1.6);
-  line(ctx, [[tip[0] - ux * 8 + uy * 5, tip[1] - uy * 8 - ux * 5], tip,
-    [tip[0] - ux * 8 - uy * 5, tip[1] - uy * 8 + ux * 5]], ink, 1.6);
-  paintPlayer(ctx, at, camera.scale(runnerZ) * .69, AZURE, 'run',
-    { num, skin, facing: ux < 0 ? -1 : 1, stride: Math.sin(time * 16 + offset) });
+  line(ctx, [[tip[0] - ux * 6 + uy * 4, tip[1] - uy * 6 - ux * 4], tip,
+    [tip[0] - ux * 6 - uy * 4, tip[1] - uy * 6 + ux * 4]], ink, 1.6);
+}
+
+function paintPitchTag(ctx, label, x, y, color) {
+  ctx.save();
+  ctx.font = '800 13px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const width = ctx.measureText(label).width + 16;
+  ctx.beginPath();
+  ctx.roundRect(x - width / 2, y - 10, width, 20, 5);
+  ctx.fillStyle = '#0e1d24eb';
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillText(label, x, y);
+  ctx.restore();
+}
+
+function paintPassLane(ctx, camera, ball, runner, alpha, showTag) {
+  const start = camera.kick(ball.x, 0, ball.z);
+  const end = camera.kick(runner.x, 0, runner.z);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.setLineDash([6, 6]);
+  line(ctx, [start, end], '#a5f4ffd9', 2);
+  ctx.restore();
+  if (showTag) paintPitchTag(ctx, 'PASS OPTION', mix(start[0], end[0], .51),
+    mix(start[1], end[1], .51) + 16, '#a5f4ff');
+}
+
+function paintPressing(ctx, camera, pressers, showTag) {
+  for (const { x, z, target } of pressers) {
+    const at = camera.world(x, 0, z);
+    const end = camera.world(target.x, 0, target.z);
+    paintTacticalArrow(ctx, at, end, 5, Math.min(26, Math.hypot(end[0] - at[0], end[1] - at[1]) - 3), '#ffa596df');
+  }
+  if (showTag) {
+    const { x, z } = pressers[1];
+    const [px, py] = camera.world(x, 0, z);
+    paintPitchTag(ctx, 'PRESS', px + 24, py + 18, '#ffa596');
+  }
+}
+
+function paintTeamShape(ctx, camera, state, aiming, flying, time) {
+  const { kick, trajectory, presentation } = state;
+  const kickStart = 105 - kick.distance;
+  const runTime = presentation === 'aim' ? .85 : state.elapsed;
+  const decoys = [
+    decoyRun(-14, -21, 1.8, 8, runTime, .4, '5', '#b98160'),
+    decoyRun(12.5, .1, -4.6, -4.5, runTime, 1.3, '7', '#8e573f'),
+  ];
+  const advance = flying ? clamp(time / (trajectory.goal.t * .69), 0, 1) :
+    aiming ? .09 + .08 * (1 - Math.cos(runTime * 1.45)) : 1;
+  const runner = { x: mix(-12, -5.5, advance), z: mix(94, 102.5, advance) };
+  const runnerView = flying ? { x: runner.x - 6.8 * advance, z: runner.z + 1.4 * advance } : runner;
+  const edge = { x: 20, z: 83 };
+  const pressers = [
+    { x: mix(-18, -8, advance), z: mix(100, 103.5, advance), target: runnerView, num: '3' },
+    { x: mix(25, 22.8, advance), z: mix(91, 85.5, advance), target: edge, num: '11' },
+  ];
+
+  const passAlpha = aiming ? 1 : flying ? clamp(1 - time / .48, 0, 1) : 0;
+  if (passAlpha > 0) {
+    const receiver = aiming ? decoys[0] : { x: -14, z: -21 };
+    paintPassLane(ctx, camera, trajectory.points[0], receiver, passAlpha, aiming);
+  }
+  if (aiming || flying) paintPressing(ctx, camera, pressers, aiming);
+
+  const players = [
+    ...[
+      [0, 2.7, '1'], [-21, 14, '2'], [14, 22, '3'], [-25, 34, '4'], [17, 51, '6'],
+      [-20, 85, '8'], [edge.x, edge.z, '9'], [runnerView.x, runnerView.z, '11'],
+    ].map(([x, z, num]) => ({ x, z, num, kit: num === '1' ? '#ec9dff' : AZURE,
+      pose: num === '1' ? 'ready' : num === '11' && (aiming || flying) ? 'run' : 'stand' })),
+    ...[
+      [-10.7, kickStart - 1.5, '2'], [12.7, kickStart + 5.5, '6'], [-10, 44, '10'],
+      ...[[4.8, 101, '9'], [-23, 59, '8'], [25, 37, '7']].slice(0, 5 - kick.stage.wall),
+    ].map(([x, z, num]) => ({ x, z, num, kit: EMBER, pose: 'stand' })),
+    ...pressers.map(player => ({ ...player, kit: EMBER, pose: aiming || flying ? 'run' : 'stand' })),
+  ];
+  if (aiming) {
+    for (const player of decoys) {
+      const { x, z, dx, dz } = player;
+      const from = camera.kick(x, 0, z);
+      const toward = camera.kick(x + dx, 0, z + dz);
+      paintTacticalArrow(ctx, from, toward, 11, 29, '#8de7f0b0');
+      players.push({ ...player, z: z + kickStart, kit: AZURE, pose: 'run',
+        facing: toward[0] < from[0] ? -1 : 1 });
+    }
+  } else {
+    players.push({ x: -14, z: kickStart - 21, num: '5', kit: AZURE, pose: 'stand' },
+      { x: 15, z: kickStart + 1.4, num: '7', kit: AZURE, pose: 'stand' });
+  }
+  players.sort((a, b) => a.x - b.x);
+  for (const { x, z, num, kit, pose, facing, stride, skin } of players) {
+    const scale = camera.scale(x) * (pose === 'ready' ? KEEPER_SCALE : OUTFIELD_SCALE);
+    paintPlayer(ctx, camera.world(x, 0, z), scale, kit, pose, {
+      num, facing: facing ?? (kit === EMBER ? -1 : 1),
+      stride: stride ?? Math.sin((aiming ? runTime : time) * 12 + Number(num)),
+      skin: skin ?? ['#ce9875', '#ad7054', '#e3a987'][Number(num) % 3],
+    });
+  }
 }
 
 function paintCrowdReaction(ctx, time) {
@@ -504,6 +637,7 @@ export function drawScene(ctx, state) {
   const { kick, trajectory, straight, phase } = state;
   const camera = makeCamera(kick.distance);
   ctx.drawImage(stadiumImage(kick, camera), 0, 0);
+  const cover = state.presentation === 'cover';
   const aiming = phase === 'aim';
   const flying = phase === 'flight';
   const result = phase === 'kickResult';
@@ -512,50 +646,45 @@ export function drawScene(ctx, state) {
   if ((result || phase === 'fulltime') && state.measurement.outcome === 'GOAL') {
     paintCrowdReaction(ctx, state.presentation === 'fulltime' ? .16 : state.resultTime);
   }
-  const limit = kick.distance * (state.presentation === 'cover' ? 1 : kick.stage.preview);
+  const limit = kick.distance * (cover ? 1 : kick.stage.preview);
+  const straightLimit = cover ? limit + 5.75 : limit;
   const showRibbons = aiming || flying || result;
   if (aiming) paintFan(ctx, camera, keeper, kick.stage.keeper.fan, kick.stage.number !== 4);
   if (showRibbons) {
-    trajectoryPass(ctx, camera, straight, limit, true, true);
+    trajectoryPass(ctx, camera, straight, straightLimit, true, true, flying);
     trajectoryPass(ctx, camera, trajectory, limit, true, false);
   }
-  if (aiming) paintTarget(ctx, camera, state);
-
-  const fieldPlayers = [
-    [-10.7, -1.5, EMBER, '2', '#a9745b'], [12.7, 5.5, EMBER, '6', '#bb805d'],
-  ];
-  if (aiming) {
-    const runTime = state.presentation === 'aim' ? .85 : state.elapsed;
-    paintDecoy(ctx, camera, -14, -21, 1.8, 8, runTime, .4, '5', '#b98160');
-    paintDecoy(ctx, camera, 12.5, .1, -4.6, -4.5, runTime, 1.3, '7', '#8e573f');
-  } else {
-    fieldPlayers.push([-14, -21, AZURE, '5', '#b98160'], [15, 1.4, AZURE, '7', '#8e573f']);
-  }
-  for (const [x, z, kit, num, skin] of fieldPlayers) {
-    paintPlayer(ctx, camera.kick(x, 0, z), camera.scale(z) * .69, kit, 'stand', { num, skin, facing: kit === AZURE ? 1 : -1 });
-  }
+  paintTeamShape(ctx, camera, state, aiming, flying, time);
   const diving = Math.abs(keeper.dive) > .34;
-  paintPlayer(ctx, camera.kick(keeper.x, 0, keeper.z), camera.scale(keeper.z) * 1.02,
+  const keeperGround = camera.kick(keeper.x, 0, keeper.z);
+  const keeperHeight = camera.kick(keeper.x, keeper.height * .31, keeper.z)[1];
+  paintPlayer(ctx, keeperGround, camera.scale(keeper.x) * 1.12 * KEEPER_SCALE,
     kick.stage.keeper.kit, diving ? 'dive' : 'ready',
-    { num: '1', lift: diving ? keeper.height * .31 * 76 : 0, skin: '#cf9a79', facing: diving ? -Math.sign(keeper.dive) : 1 });
-  const ball = state.ball ?? trajectory.points[0];
-  if (ball.z > WALL_DISTANCE) paintBall(ctx, camera, ball, flying);
+    { num: '1', lift: diving ? keeperGround[1] - keeperHeight : 0, skin: '#cf9a79', facing: diving ? -Math.sign(keeper.dive) : 1 });
+  if (aiming) paintTarget(ctx, camera, state);
+  const ball = cover ? trajectory.goal : state.ball ?? trajectory.points[0];
+  if (!cover && ball.z > WALL_DISTANCE) paintBall(ctx, camera, ball, flying);
   const skins = ['#d29a71', '#986143', '#e5aa85', '#ab7155', '#d9ad7f'];
   const wall = wallPositions(kick);
+  const middle = (wall.length - 1) / 2;
+  const wallCenter = (wall[0].x + wall.at(-1).x) / 2;
   for (const member of wall) {
     const jump = wallReach(kick, member.index, time) - 1.76;
-    const ground = camera.kick(member.x, 0, member.z);
-    const [, altitude] = camera.kick(member.x, jump, member.z);
-    paintPlayer(ctx, ground, .93, EMBER, jump > .10 ? 'jump' : 'stand',
+    const renderX = wallCenter + (member.x - wallCenter) * 2.65;
+    const renderZ = member.z + (member.index - middle) * .45;
+    const ground = camera.kick(renderX, 0, renderZ);
+    const [, altitude] = camera.kick(renderX, jump, renderZ);
+    paintPlayer(ctx, ground, camera.scale(renderX) * .92 * OUTFIELD_SCALE, EMBER, jump > .10 ? 'jump' : 'stand',
       { num: String(4 + member.index), lift: ground[1] - altitude, skin: skins[member.index], facing: -1 });
   }
   if (showRibbons) {
-    trajectoryPass(ctx, camera, straight, limit, false, true);
+    trajectoryPass(ctx, camera, straight, straightLimit, false, true, flying);
     trajectoryPass(ctx, camera, trajectory, limit, false, false);
   }
-  paintPlayer(ctx, camera.kick(kick.origin - .9, 0, -.8), 1.16, AZURE,
+  paintPlayer(ctx, camera.kick(kick.origin - .9, 0, -.8), camera.scale(kick.origin - .9) * 1.16 * OUTFIELD_SCALE, AZURE,
     flying || result || phase === 'fulltime' ? 'kick' : 'stand', { num: '10', skin: '#cc9374' });
-  if (ball.z <= WALL_DISTANCE) paintBall(ctx, camera, ball, flying);
+  if (!cover && ball.z <= WALL_DISTANCE) paintBall(ctx, camera, ball, flying);
   paintWeather(ctx, kick.stage, state.elapsed ?? 0);
+  if (cover) paintBall(ctx, camera, ball, flying);
   return camera;
 }

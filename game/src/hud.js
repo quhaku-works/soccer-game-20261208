@@ -109,7 +109,9 @@ function flightLabels(ctx, state) {
 function clearanceChip(ctx, state, camera) {
   if (state.ball.z < 9.15 || !state.measurement) return;
   const label = formatClearance(state.measurement.clearance);
-  const [x, y] = camera.kick(state.trajectory.wall.x, 2.85, 9.15);
+  const [origin] = camera.kick(state.kick.origin, 0, 0);
+  const [, y] = camera.kick(state.trajectory.wall.x, 2.85, 9.15);
+  const x = origin - 122;
   const at = y - 52;
   panel(ctx, x - 95, at - 15, 190, 38, '#0b2026f3', '#dfff7dc0', 5);
   text(ctx, label, x, at + 11, { color: ACCENT, mono: true, align: 'center', size: 18 });
