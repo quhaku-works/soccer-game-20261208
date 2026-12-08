@@ -14,6 +14,7 @@ Run `node serve.ts` with Node 22 or later and open `http://localhost:8080`.
 
 | Action | Keyboard | Pointer |
 | --- | --- | --- |
+| Build-up pass before the tackle countdown ends to beat the press | Left / Right to select SAFE, SWITCH, or THROUGH-BALL, then Space to pass | Click SAFE, SWITCH, or THROUGH-BALL to select and pass |
 | Change elevation | Up / Down | Angle slider or vertical drag on the goal |
 | Aim left or right | A / D | Horizontal drag on the goal |
 | Change spin | Left / Right | Spin slider |

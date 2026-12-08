@@ -68,3 +68,33 @@ Only `game/src/render.js` and these notes changed. Build-up lane tags draw above
 - **Canvas stand-in passed.** All coordinates were finite. The three aim tags intersected none of the 22 player sprite bounds or HUD and dock bounds. The cover wall’s adjacent centers were 30.50, 31.13, and 31.79 px apart. The tightest ribbon-to-wall gap was 9.79 px. The runner cleared the diving keeper’s bounding box by 13.57 px and the front post by 139.94 px. The ball radius remains 14.50 px.
 - **Syntax and gameplay passed on Node 24.22.1.** All 10 game modules passed syntax. All 72 first-pass branches across the 24 kicks remained scoreable. The cover was still a goal with 0.520 m clearance, 2.105 m curve, 1.390 m drift, and 94.003 km/h speed.
 - **Dossier reproducibility passed.** Both builds exited 0 with SHA-256 `bc0567f7e5bce283130cbdca150963b6a46f8e7780b9fcda21346d571e66c8e7` using the unchanged R3 captures. Appearance at judge sizes and 320 px remains for the coordinator’s recapture.
+
+## Final — Press clock and tackle
+
+When a defender reaches the holder, the press starts a stage-scaled tackle clock. If it runs out, possession transfers to the lunging defender and a STOLEN! banner appears for 0.82 s. A tackle and a pass interception remain distinct. The tackle restart moves the ball back 1.25 m, restricts elevation to 18°–30°, subtracts two from the spin cap, and drains 16 kicker stamina. The defending unit carries its sprint fatigue into the restart and the keeper shades the tackle side through the existing shot modifiers. These restart details keep scoring routes open on the later kicks in Stage 5.
+
+A pass released during the live clock leaves the pressing defender behind, spends defending stamina, and delays the supporting defender’s recovery. Grade A requires at least one live press beaten and two completed passes including a through-ball. The aim capture shows a lunging defender, a shrinking ring around the holder, and a tabular TACKLE 1.2s pitch tag. The cover replay beats a live press and shows the defender wrong-footed behind the shooter.
+
+Changed `buildup.js`, `main.js`, `render.js`, `hud.js`, and `shots.js`. Physics and stage configuration files are byte-identical to R3. The cup, scoring, title, ladder, shot URLs, existing HUD layout, dual trajectories, and screenshots were preserved.
+
+### Idle tackle timing
+
+| Stage | Countdown after the defender reaches the holder (s) | Total idle time to steal (s) |
+| --- | ---: | ---: |
+| 1 | 1.60 | 5.650 |
+| 2 | 1.50 | 5.283 |
+| 3 | 1.40 | 4.950 |
+| 4 | 1.30 | 4.642 |
+| 5 | 1.20 | 4.358 |
+| 6 | 1.10 | 4.092 |
+| 7 | 1.00 | 3.842 |
+| 8 | 0.90 | 3.600 |
+
+- **Syntax passed on Node 24.22.1** for all 10 game modules, `main.ts`, and `serve.ts`.
+- **Gameplay passed.** The idle tackle and countdown timing matched on all 24 kicks. Passing at halfway beat the press, drained the defender and wall stamina, and produced a clean Grade A scoring route for all 72 first-pass branches. All 24 tackle restarts were scoreable under the tighter limits. Two through-balls released before a countdown produced Grade B. A mouse-and-keyboard match finished 3–1 with a stolen-restart goal and advanced to Stage 2.
+- **Canvas stand-in passed.** All four shot modes had finite coordinates and zero estimated HUD, dock, tag, or pressure-ring overlaps. The aim goal frames each measured 52.92 × 86.54 px. The cover goal measured 130.28 × 132.01 px, its airborne wall players measured 82.74–87.54 px tall, and its ball radius was 14.50 px. The ring shrank from 43.67 to 33.97 px over 0.45 s. Two independent renders matched for each scene, with 16,400 cover calls and 15,819 aim calls.
+- **Cover physics remained a goal** with 0.520 m clearance, 2.105 m curve, 1.390 m drift, and 94.003 km/h speed.
+- **Dossier reproducibility passed.** Both `MAKEFUN_OUTPUT_DIR=out node main.ts` runs exited 0 with SHA-256 `af7cc406476afd2bfa5206cbff52f830179894de7d7002b48e395046abf0ad17` using the existing JPEGs. The coordinator’s browser recapture remains the check at 768 × 480 and 320 px and may change the hash.
+- **Pressure meter and clock agree.** While the tackle clock is live, PRESS uses the higher of lane-gap pressure and elapsed countdown fraction. The aim shot now displays PRESS 54% and TACKLE 0.6s, measured at 54.487% with 0.592 s remaining on the 1.3 s clock.
+- **Output cleanup is scoped.** `main.ts` removes only `game/`, `screenshots/`, and `dossier.json` inside the output directory. Three builds produced the same dossier hash, including a fixture run that removed `out/game/stale.txt` and preserved `out/keep.txt`.
+- **Small-cell tackle tag.** Enlarged TACKLE to a 36 px monospaced font in a 54 px pill and added the build-up controls row to the README. All four Canvas stand-in renders passed, with no tackle-pill overlaps, unchanged idle timings, and the cover still scoring with 0.520 m clearance. Both builds matched SHA-256 `69a54832283a4f5d8982813310ea24205d8fdae62247eb485cee542afe3c1014`.

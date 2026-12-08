@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -34,7 +34,9 @@ try {
   const output = canonicalPath(requested);
   checkOutput(output);
   mkdirSync(output, { recursive: true });
-  for (const entry of readdirSync(output)) rmSync(join(output, entry), { recursive: true, force: true });
+  for (const name of ['game', 'screenshots', 'dossier.json']) {
+    rmSync(join(output, name), { recursive: true, force: true });
+  }
   for (const name of ['game', 'screenshots']) cpSync(join(repo, name), join(output, name), { recursive: true });
   writeFileSync(join(output, 'dossier.json'), buildDossier(output, {
     text_max_bytes: 163840,

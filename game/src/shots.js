@@ -1,6 +1,6 @@
 import { STAGES, makeKick } from './config.js';
 import { resolveKick, windAt } from './physics.js';
-import { advancePass, applyMoveToKick, choosePass, createBuildUp } from './buildup.js';
+import { advancePass, applyMoveToKick, choosePass, createBuildUp, pressCountdown } from './buildup.js';
 import { ballAtTime, createMatch, finishMatch, recordKick, updateTrajectories } from './match.js';
 
 export function coverKick() {
@@ -20,8 +20,15 @@ function replayMatch(stage, samples) {
   }));
 }
 
+function showLivePress(move, remaining) {
+  for (let step = 0; step < 1200 && (pressCountdown(move)?.remaining ?? Infinity) > remaining; step++) {
+    advancePass(move, 1 / 120);
+  }
+}
+
 function replayBuildUp(kick) {
   const move = createBuildUp(kick);
+  showLivePress(move, move.tackleDuration / 2);
   for (let pass = 0; pass < 2; pass++) {
     if (!choosePass(move, 'through')) break;
     for (let step = 0; step < 240 && ['passing', 'carrying'].includes(move.status); step++) {
@@ -51,7 +58,7 @@ export function makeShot(name, seed) {
   state.phase = 'buildup';
   if (name === 'aim') {
     state.buildUp.selected = 2;
-    for (let i = 0; i < 120; i++) advancePass(state.buildUp, 1 / 120);
+    showLivePress(state.buildUp, .6);
   }
   if (name === 'cover') {
     state.phase = 'flight';

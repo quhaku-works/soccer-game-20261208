@@ -352,7 +352,8 @@ function drawFullTime(ctx, state, champion) {
   }
   if (record?.move) {
     const move = record.move;
-    text(ctx, `PASSES ${move.passes}/2  ·  ${move.intercepted ? 'PRESSED' : 'PRESS BEATEN'}  ·  MOVE GRADE ${move.grade}`,
+    const press = move.tackled ? 'STOLEN' : move.intercepted ? 'PRESSED' : move.pressesBeaten ? 'PRESS BEATEN' : 'MOVE COMPLETE';
+    text(ctx, `PASSES ${move.passes}/2  ·  ${press}  ·  MOVE GRADE ${move.grade}`,
       108, 721, { size: 14, color: CYAN, mono: true });
   }
   if (champion) text(ctx, `BADGES ${stats.badges.size}/12`, 625, 740, { size: 17, color: ACCENT, mono: true });

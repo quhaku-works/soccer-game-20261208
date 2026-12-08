@@ -129,7 +129,9 @@ function update(dt) {
   if (state.paused || state.presentation) return;
   if (state.phase === 'buildup') {
     advanceClock(state, dt);
+    const wasTackled = state.buildUp.tackled;
     advancePass(state.buildUp, dt);
+    if (!wasTackled && state.buildUp.tackled) status.textContent = 'Stolen! Restarting with a tighter shot angle.';
     if (state.buildUp.status === 'done') {
       finishBuildUp(state);
       status.textContent = `${state.kick.move.label}. Set the angle and spin, then strike.`;
