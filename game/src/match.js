@@ -1,5 +1,6 @@
 import { STAGES, makeKick } from './config.js';
 import { resolveKick, simulateTrajectory, windAt } from './physics.js';
+import { applyMoveToKick, createBuildUp } from './buildup.js';
 
 const CLOCK_STARTS = [84 * 60 + 30, 86 * 60 + 20, 88 * 60];
 
@@ -42,7 +43,15 @@ export function beginKick(state, index) {
   state.resultTime = 0;
   state.ball = null;
   state.clock = Math.max(CLOCK_STARTS[index], state.clock);
+  state.buildUp = createBuildUp(state.kick);
+  state.phase = 'buildup';
+  updateWind(state);
+}
+
+export function finishBuildUp(state) {
+  state.kick = applyMoveToKick(state.kick, state.buildUp);
   state.phase = 'aim';
+  state.elapsed = 0;
   updateWind(state);
 }
 
@@ -85,7 +94,7 @@ export function advanceClock(state, dt) {
 }
 
 export function recordKick(state) {
-  state.log.push(state.measurement);
+  state.log.push({ ...state.measurement, move: state.kick.move });
   if (state.measurement.outcome === 'GOAL') state.goals++;
   state.ball = state.measurement.end;
   state.phase = 'kickResult';

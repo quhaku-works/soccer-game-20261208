@@ -45,7 +45,7 @@ export function wallReach(kick, index, t) {
   const lateDescent = Math.max(0, sinceApex - .08);
   const phase = sinceApex < 0 ? -sinceApex / .21 : (sinceApex - lateDescent * .4) / .43;
   const jump = clamp(1 - phase ** 2, 0, 1);
-  return 1.76 + .49 * jump;
+  return 1.76 + .49 * jump * (kick.wallJumpScale ?? 1);
 }
 
 export function simulateTrajectory(params) {
@@ -100,6 +100,10 @@ export function keeperPosition(kick, trajectory, time) {
   if (number === 8) {
     target = (previousTarget?.side ?? -1) * 2.85;
     height = previousTarget?.high === false ? .76 : 1.75;
+  }
+  if (kick.keeperBait) {
+    start = clamp(start + kick.keeperBait, -2.7, 2.7);
+    target = clamp(target + kick.keeperBait * .55, -3.35, 3.35);
   }
   const reactive = Math.max(0, time - keeper.delay);
   const travel = clamp(target - start, -reactive * keeper.pace, reactive * keeper.pace);

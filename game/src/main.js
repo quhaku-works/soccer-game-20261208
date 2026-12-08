@@ -4,7 +4,8 @@ import { drawHud } from './hud.js';
 import { bindInput } from './input.js';
 import { makeAudio } from './audio.js';
 import { makeShot } from './shots.js';
-import { advanceClock, ballAtTime, beginKick, beginMatch, createMatch, finishMatch, recordKick, updateTrajectories, updateWind } from './match.js';
+import { advancePass, choosePass, PASS_LANES } from './buildup.js';
+import { advanceClock, ballAtTime, beginKick, beginMatch, createMatch, finishBuildUp, finishMatch, recordKick, updateTrajectories, updateWind } from './match.js';
 
 const canvas = document.querySelector('#game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -68,7 +69,7 @@ function useControl(action, value) {
     return;
   }
   if (action === 'pause') {
-    if (['aim', 'flight', 'kickResult'].includes(state.phase)) state.paused = !state.paused;
+    if (['buildup', 'aim', 'flight', 'kickResult'].includes(state.phase)) state.paused = !state.paused;
     audio.play('click');
     return;
   }
@@ -80,6 +81,23 @@ function useControl(action, value) {
     audio.play('click');
     return;
   }
+  if (state.phase === 'buildup') {
+    const move = state.buildUp;
+    if (move.status !== 'ready') return;
+    if (action === 'turn') {
+      move.selected = (move.selected + value + PASS_LANES.length) % PASS_LANES.length;
+      audio.play('click');
+      status.textContent = `${PASS_LANES[move.selected].label} selected. Space to pass.`;
+    }
+    const lane = action.startsWith('pass-') ? action.slice(5) : undefined;
+    if (action === 'space' || action === 'enter' || lane) {
+      if (choosePass(move, lane)) {
+        state.presentation = null;
+        audio.play('kick');
+      }
+    }
+    return;
+  }
   if (['enter', 'play', 'advance', 'continue', 'newCup', 'strike', 'space'].includes(action)) {
     if (state.phase === 'flight') return;
     state.presentation = null;
@@ -89,12 +107,14 @@ function useControl(action, value) {
   }
   if (state.phase !== 'aim') return;
   const { kick } = state;
+  const minAngle = kick.minAngle ?? 14;
+  const maxAngle = kick.maxAngle ?? 34;
   if (action === 'aim') {
     kick.aim = value.aim;
-    kick.angle = value.angle;
-  } else if (action === 'angle') kick.angle = value;
+    kick.angle = clamp(value.angle, minAngle, maxAngle);
+  } else if (action === 'angle') kick.angle = Math.round(minAngle + (maxAngle - minAngle) * value);
   else if (action === 'spin') kick.spin = Math.round((2 * value - 1) * kick.spinLimit);
-  else if (action === 'raise') kick.angle = clamp(kick.angle + value, 14, 34);
+  else if (action === 'raise') kick.angle = clamp(kick.angle + value, minAngle, maxAngle);
   else if (action === 'turn') kick.spin = clamp(kick.spin + value, -kick.spinLimit, kick.spinLimit);
   else if (action === 'bearing') kick.aim = clamp(kick.aim + value, -8, 8);
   else return;
@@ -107,6 +127,14 @@ bindInput(canvas, useControl);
 
 function update(dt) {
   if (state.paused || state.presentation) return;
+  if (state.phase === 'buildup') {
+    advanceClock(state, dt);
+    advancePass(state.buildUp, dt);
+    if (state.buildUp.status === 'done') {
+      finishBuildUp(state);
+      status.textContent = `${state.kick.move.label}. Set the angle and spin, then strike.`;
+    }
+  }
   if (state.phase === 'aim') {
     state.elapsed += dt;
     advanceClock(state, dt);

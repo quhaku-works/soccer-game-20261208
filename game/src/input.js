@@ -13,7 +13,7 @@ export function bindInput(canvas, act) {
   }
 
   function applyDrag(point) {
-    if (drag.id === 'angle') act('angle', Math.round(14 + 20 * sliderValue(drag, point.x)));
+    if (drag.id === 'angle') act('angle', sliderValue(drag, point.x));
     else if (drag.id === 'spin') act('spin', sliderValue(drag, point.x));
     else {
       const aim = clamp((point.x - 1062) / 12, -8, 8);

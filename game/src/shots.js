@@ -1,5 +1,6 @@
 import { STAGES, makeKick } from './config.js';
 import { resolveKick, windAt } from './physics.js';
+import { advancePass, applyMoveToKick, choosePass, createBuildUp } from './buildup.js';
 import { ballAtTime, createMatch, finishMatch, recordKick, updateTrajectories } from './match.js';
 
 export function coverKick() {
@@ -19,6 +20,17 @@ function replayMatch(stage, samples) {
   }));
 }
 
+function replayBuildUp(kick) {
+  const move = createBuildUp(kick);
+  for (let pass = 0; pass < 2; pass++) {
+    if (!choosePass(move, 'through')) break;
+    for (let step = 0; step < 240 && ['passing', 'carrying'].includes(move.status); step++) {
+      advancePass(move, 1 / 120);
+    }
+  }
+  return move;
+}
+
 export function makeShot(name, seed) {
   if (!['cover', 'aim', 'ladder', 'fulltime'].includes(name)) return null;
   const state = createMatch(seed);
@@ -32,9 +44,15 @@ export function makeShot(name, seed) {
   state.goals = state.log.filter(kick => kick.outcome === 'GOAL').length;
   state.kick = coverKick();
   state.kick.previousTarget = state.log.at(-1).target;
+  state.buildUp = name === 'cover' || name === 'fulltime' ? replayBuildUp(state.kick) : createBuildUp(state.kick);
+  if (name === 'cover' || name === 'fulltime') state.kick = applyMoveToKick(state.kick, state.buildUp);
   state.clock = 88 * 60 + 10;
   updateTrajectories(state);
-  state.phase = 'aim';
+  state.phase = 'buildup';
+  if (name === 'aim') {
+    state.buildUp.selected = 2;
+    for (let i = 0; i < 120; i++) advancePass(state.buildUp, 1 / 120);
+  }
   if (name === 'cover') {
     state.phase = 'flight';
     state.flight = state.trajectory.atPlane(16.85).t;

@@ -1,5 +1,6 @@
 import { WIDTH, HEIGHT, GOAL_HEIGHT, GOAL_WIDTH, WALL_DISTANCE, clamp, wallPositions } from './config.js';
 import { keeperPosition, wallReach } from './physics.js';
+import { passLanes } from './buildup.js';
 
 const AZURE = '#329aff';
 const EMBER = '#ff5548';
@@ -30,13 +31,15 @@ function line(ctx, points, stroke, width = 1) {
 const mix = (a, b, t) => a + (b - a) * t;
 const hash = n => ((Math.imul(n + 73, 1597334677) ^ Math.imul(n + 29, 3812015801)) >>> 0) / 4294967296;
 
-export function makeCamera(distance) {
+export function makeCamera(distance, attackingThird = false) {
   const start = 105 - distance;
-  const far = { left: 219, right: 1061, y: 269 };
-  const near = { left: 72, right: 1208, y: 635 };
+  const far = attackingThird ? { left: 40, right: 1085, y: 253 } : { left: 219, right: 1061, y: 269 };
+  const near = attackingThird ? { left: -235, right: 1515, y: 677 } : { left: 72, right: 1208, y: 635 };
+  const first = attackingThird ? 54 : 0;
+  const span = attackingThird ? 57 : 105;
   const nearWeight = (far.right - far.left) / (near.right - near.left);
   const depth = x => mix(1, nearWeight, (x + 34) / 68);
-  const heightScale = x => 17.4 / depth(x);
+  const heightScale = x => (attackingThird ? 30 : 17.4) / depth(x);
 
   function world(x, y, z) {
     const across = (x + 34) / 68;
@@ -44,13 +47,14 @@ export function makeCamera(distance) {
     // Interpolate homogeneous screen coordinates before dividing by depth.
     const left = mix(far.left, near.left * nearWeight, across);
     const ground = mix(far.y, near.y * nearWeight, across);
-    return [(left + (far.right - far.left) * z / 105) / weight,
+    return [(left + (far.right - far.left) * (z - first) / span) / weight,
       ground / weight - y * heightScale(x)];
   }
   return {
     world,
     kick: (x, y, z) => world(x, y, start + z),
     scale: x => heightScale(x) * .019,
+    attackingThird,
   };
 }
 
@@ -284,7 +288,7 @@ let stadium;
 let cacheKey = '';
 
 function stadiumImage(kick, camera) {
-  const key = kick.stage.number;
+  const key = `${kick.stage.number}:${camera.attackingThird}`;
   if (cacheKey !== key) {
     stadium ??= document.createElement('canvas');
     stadium.width = WIDTH;
@@ -300,7 +304,7 @@ function stadiumImage(kick, camera) {
   return stadium;
 }
 
-function paintPlayer(ctx, at, scale, kit, pose, { num = '', lift = 0, stride = 0, skin = '#d19470', facing = 1 } = {}) {
+function paintPlayer(ctx, at, scale, kit, pose, { num = '', lift = 0, stride = 0, skin = '#d19470', facing = 1, obstacles } = {}) {
   const [x, y] = at;
   const airborne = pose === 'jump';
   ellipse(ctx, x + (airborne ? 0 : 8 * scale), y + 3 * scale, (airborne ? 15 : 23) * scale,
@@ -311,6 +315,20 @@ function paintPlayer(ctx, at, scale, kit, pose, { num = '', lift = 0, stride = 0
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const keep = pose === 'dive' || pose === 'ready';
+  if (obstacles) {
+    // The build-up poses fit in these local sprite bounds, including the limb strokes.
+    const minX = pose === 'run' ? -38 : -30;
+    const maxX = pose === 'run' ? 40 : 31;
+    const angle = pose === 'run' ? .17 : 0;
+    const corners = [minX, maxX].flatMap(u => [-106, 5].map(v => [
+      x + (u * Math.cos(angle) - v * Math.sin(angle)) * scale * facing,
+      y - lift + (u * Math.sin(angle) + v * Math.cos(angle)) * scale,
+    ]));
+    obstacles.push({
+      left: Math.min(...corners.map(p => p[0])), right: Math.max(...corners.map(p => p[0])),
+      top: Math.min(...corners.map(p => p[1])), bottom: Math.max(...corners.map(p => p[1])),
+    });
+  }
   const dark = '#132139';
   const shirt = ctx.createLinearGradient(-15, -60, 23, -22);
   shirt.addColorStop(0, '#f5ffed');
@@ -379,7 +397,7 @@ function paintPlayer(ctx, at, scale, kit, pose, { num = '', lift = 0, stride = 0
 function paintBall(ctx, camera, ball, shine) {
   const [x, y] = camera.kick(ball.x, ball.y, ball.z);
   const [gx, gy] = camera.kick(ball.x, 0, ball.z);
-  const size = 10 + camera.scale(ball.x) * 5;
+  const size = Math.max(camera.attackingThird ? 14.5 : 0, 10 + camera.scale(ball.x) * 5);
   ellipse(ctx, gx, gy, size * (1.15 + ball.y * .23), size * .33, ball.y > .4 ? '#041d1670' : '#041d16bb');
   ctx.save();
   if (shine) {
@@ -504,7 +522,7 @@ function paintTacticalArrow(ctx, from, toward, offset, range, ink) {
     [tip[0] - ux * 6 - uy * 4, tip[1] - uy * 6 + ux * 4]], ink, 1.6);
 }
 
-function paintPitchTag(ctx, label, x, y, color) {
+function paintPitchTag(ctx, label, x, y, color, opaque = false) {
   ctx.save();
   ctx.font = '800 13px system-ui';
   ctx.textAlign = 'center';
@@ -512,7 +530,7 @@ function paintPitchTag(ctx, label, x, y, color) {
   const width = ctx.measureText(label).width + 16;
   ctx.beginPath();
   ctx.roundRect(x - width / 2, y - 10, width, 20, 5);
-  ctx.fillStyle = '#0e1d24eb';
+  ctx.fillStyle = opaque ? '#0e1d24' : '#0e1d24eb';
   ctx.fill();
   ctx.fillStyle = color;
   ctx.fillText(label, x, y);
@@ -544,8 +562,9 @@ function paintPressing(ctx, camera, pressers, showTag) {
   }
 }
 
-function paintTeamShape(ctx, camera, state, aiming, flying, time) {
+function paintTeamShape(ctx, camera, state, aiming, flying, time, obstacles) {
   const { kick, trajectory, presentation } = state;
+  const build = state.phase === 'buildup' ? state.buildUp : null;
   const kickStart = 105 - kick.distance;
   const runTime = presentation === 'aim' ? .85 : state.elapsed;
   const decoys = [
@@ -555,12 +574,20 @@ function paintTeamShape(ctx, camera, state, aiming, flying, time) {
   const advance = flying ? clamp(time / (trajectory.goal.t * .69), 0, 1) :
     aiming ? .09 + .08 * (1 - Math.cos(runTime * 1.45)) : 1;
   const runner = { x: mix(-12, -5.5, advance), z: mix(94, 102.5, advance) };
-  const runnerView = flying ? { x: runner.x - 6.8 * advance, z: runner.z + 1.4 * advance } : runner;
+  const runnerView = presentation === 'cover' ? { x: -3.1, z: 96.85 } :
+    build ? { x: build.players[2].x, z: build.players[2].z + kickStart } :
+    flying ? { x: runner.x - 6.8 * advance, z: runner.z + 1.4 * advance } : runner;
   const edge = { x: 20, z: 83 };
-  const pressers = [
+  const defaultPress = [
     { x: mix(-18, -8, advance), z: mix(100, 103.5, advance), target: runnerView, num: '3' },
     { x: mix(25, 22.8, advance), z: mix(91, 85.5, advance), target: edge, num: '11' },
   ];
+  const pressers = build ? build.pressers.map(actor => ({ ...actor, z: actor.z + kickStart })) : defaultPress;
+  if (presentation === 'cover') {
+    const late = state.buildUp.pressers[0];
+    pressers[0] = { ...pressers[0], x: late.x - .8, z: kickStart + late.z - 1.25,
+      target: { x: kick.origin, z: kickStart } };
+  }
 
   const passAlpha = aiming ? 1 : flying ? clamp(1 - time / .48, 0, 1) : 0;
   if (passAlpha > 0) {
@@ -571,17 +598,22 @@ function paintTeamShape(ctx, camera, state, aiming, flying, time) {
 
   const players = [
     ...[
-      [0, 2.7, '1'], [-21, 14, '2'], [14, 22, '3'], [-25, 34, '4'], [17, 51, '6'],
+      [0, 2.7, '1'], [-21, 14, '2'], [14, 22, '3'], [-25, 34, '4'],
+      build ? [build.holder === null && build.status === 'ready' ? build.ball.x : -3, kickStart - 34, '6'] : [17, 51, '6'],
       [-20, 85, '8'], [edge.x, edge.z, '9'], [runnerView.x, runnerView.z, '11'],
     ].map(([x, z, num]) => ({ x, z, num, kit: num === '1' ? '#ec9dff' : AZURE,
-      pose: num === '1' ? 'ready' : num === '11' && (aiming || flying) ? 'run' : 'stand' })),
+      pose: num === '1' ? 'ready' : num === '11' && (aiming || flying || build) ? 'run' : 'stand' })),
     ...[
       [-10.7, kickStart - 1.5, '2'], [12.7, kickStart + 5.5, '6'], [-10, 44, '10'],
       ...[[4.8, 101, '9'], [-23, 59, '8'], [25, 37, '7']].slice(0, 5 - kick.stage.wall),
     ].map(([x, z, num]) => ({ x, z, num, kit: EMBER, pose: 'stand' })),
-    ...pressers.map(player => ({ ...player, kit: EMBER, pose: aiming || flying ? 'run' : 'stand' })),
+    ...pressers.map(player => ({ ...player, kit: EMBER, pose: aiming || flying || build ? 'run' : 'stand' })),
   ];
-  if (aiming) {
+  if (build) {
+    for (const actor of build.players.slice(0, 2)) {
+      players.push({ ...actor, z: kickStart + actor.z, kit: AZURE, pose: 'run' });
+    }
+  } else if (aiming) {
     for (const player of decoys) {
       const { x, z, dx, dz } = player;
       const from = camera.kick(x, 0, z);
@@ -598,10 +630,105 @@ function paintTeamShape(ctx, camera, state, aiming, flying, time) {
   for (const { x, z, num, kit, pose, facing, stride, skin } of players) {
     const scale = camera.scale(x) * (pose === 'ready' ? KEEPER_SCALE : OUTFIELD_SCALE);
     paintPlayer(ctx, camera.world(x, 0, z), scale, kit, pose, {
-      num, facing: facing ?? (kit === EMBER ? -1 : 1),
-      stride: stride ?? Math.sin((aiming ? runTime : time) * 12 + Number(num)),
+      num, obstacles, facing: facing ?? (kit === EMBER ? -1 : 1),
+      stride: stride ?? Math.sin((build?.elapsed ?? (aiming ? runTime : time)) * 12 + Number(num)),
       skin: skin ?? ['#ce9875', '#ad7054', '#e3a987'][Number(num) % 3],
     });
+  }
+}
+
+function paintBuildUpLanes(ctx, camera, move) {
+  const lanes = passLanes(move);
+  const from = camera.kick(move.ball.x, 0, move.ball.z);
+  const tags = [];
+  if (move.status === 'ready') {
+    for (const [index, lane] of lanes.entries()) {
+      const to = camera.kick(lane.target.x, 0, lane.target.z);
+      const selected = move.selected === index;
+      const color = selected ? '#dcff83' : '#aeedff';
+      line(ctx, [from, to], selected ? '#bafa8346' : '#79d9ef26', 5 + lane.width * 2);
+      ctx.save();
+      ctx.setLineDash([9, 7]);
+      line(ctx, [from, to], color, selected ? 3 : 2);
+      ctx.restore();
+      const labels = ['1 SAFE', '2 SWITCH', '3 THROUGH'];
+      tags.push({ label: labels[index], from, to, color });
+    }
+  } else if (move.active?.lane) {
+    const { from: start, to } = move.active;
+    line(ctx, [camera.kick(start.x, 0, start.z), camera.kick(to.x, 0, to.z)], '#a9f1ff96', 2.5);
+  }
+  const target = move.active?.to ?? (move.status === 'ready' ? lanes[move.selected].target : move.ball);
+  for (const actor of move.pressers) {
+    const center = camera.kick(actor.x, 0, actor.z);
+    const circle = Array.from({ length: 26 }, (_, i) => {
+      const angle = i * Math.PI * 2 / 25;
+      return camera.kick(actor.x + Math.cos(angle) * move.radius, 0, actor.z + Math.sin(angle) * move.radius);
+    });
+    poly(ctx, circle, '#ff664323', '#ff9c7bc0', 1.7);
+    paintTacticalArrow(ctx, center, camera.kick(target.x, 0, target.z), 4, 24, '#ffc5a9');
+  }
+  return tags;
+}
+
+function paintBuildUpTags(ctx, tags, obstacles) {
+  ctx.save();
+  ctx.font = '800 13px system-ui';
+  for (const { label, from, to, color } of tags) {
+    const x = mix(from[0], to[0], .5);
+    const y = mix(from[1], to[1], .5);
+    const dx = to[0] - from[0];
+    const dy = to[1] - from[1];
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = -dy / length;
+    const ny = dx / length;
+    const half = (ctx.measureText(label).width + 16) / 2;
+    const clearance = (px, py) => Math.min(...obstacles.map(box =>
+      Math.hypot(px - (box.left + box.right) / 2, py - (box.top + box.bottom) / 2)));
+    const side = clearance(x + nx * 26, y + ny * 26) >= clearance(x - nx * 26, y - ny * 26) ? 1 : -1;
+    const candidates = [24, 35, 47, 62, 81, 105].flatMap(offset =>
+      [side, -side].flatMap(sign => [0, .14, -.14, .26, -.26].map(along => [
+        x + dx * along + nx * offset * sign, y + dy * along + ny * offset * sign,
+      ])));
+    const best = candidates.find(([px, py]) =>
+      px - half > 18 && px + half < WIDTH - 18 && py - 10 > 164 && py + 10 < 635 &&
+      obstacles.every(box => px + half + 6 <= box.left || px - half - 6 >= box.right ||
+        py + 16 <= box.top || py - 16 >= box.bottom));
+    if (!best) continue;
+    paintPitchTag(ctx, label, ...best, color, true);
+    const [px, py] = best;
+    obstacles.push({ left: px - half, right: px + half, top: py - 10, bottom: py + 10 });
+  }
+  ctx.restore();
+}
+
+function paintStaminaBar(ctx, camera, actor, color, obstacles) {
+  const [x, y] = camera.kick(actor.x, 0, actor.z);
+  const scale = camera.scale(actor.x) * OUTFIELD_SCALE * (actor.num === '10' ? 1.16 : 1);
+  const top = y - scale * 105 - 13;
+  ctx.beginPath();
+  ctx.roundRect(x - 19, top, 38, 10, 4);
+  ctx.fillStyle = '#101b24';
+  ctx.fill();
+  ctx.strokeStyle = '#a8c8d080';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fillRect(x - 16, top + 3, 32 * actor.stamina / 100, 4);
+  obstacles.push({ left: x - 19, right: x + 19, top, bottom: top + 10 });
+}
+
+function paintCompletedPassTrail(ctx, camera, move) {
+  for (const [i, pass] of move.history.entries()) {
+    if (!pass.completed) continue;
+    const from = camera.kick(pass.from.x, 0, pass.from.z);
+    const to = camera.kick(pass.to.x, 0, pass.to.z);
+    line(ctx, [from, to], '#44d2f13b', 9);
+    ctx.save();
+    ctx.setLineDash([10, 8]);
+    line(ctx, [from, to], '#a5f3ffce', 3);
+    ctx.restore();
+    paintPitchTag(ctx, `${i + 1} PASS`, clamp(to[0] - 28, 69, 1190), to[1] + 20, '#aff4ff');
   }
 }
 
@@ -624,10 +751,10 @@ function paintCrowdReaction(ctx, time) {
   const colors = ['#e5ff8e', '#7af6ff', '#ffcf76', '#edfaff'];
   ctx.save();
   ctx.globalAlpha = confetti * .9;
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 62; i++) {
     const x = 875 + hash(i * 7 + 546) * 343 + time * (hash(i + 134) - .5) * 58;
     const y = 151 + hash(i * 5 + 281) * 95 + time * (26 + hash(i + 833) * 32);
-    const radius = 1.2 + hash(i + 61) * 1.45;
+    const radius = 1.55 + hash(i + 61) * 2.15;
     ellipse(ctx, x, y, radius, radius, colors[i % colors.length]);
   }
   ctx.restore();
@@ -635,9 +762,10 @@ function paintCrowdReaction(ctx, time) {
 
 export function drawScene(ctx, state) {
   const { kick, trajectory, straight, phase } = state;
-  const camera = makeCamera(kick.distance);
-  ctx.drawImage(stadiumImage(kick, camera), 0, 0);
   const cover = state.presentation === 'cover';
+  const camera = makeCamera(kick.distance, cover);
+  ctx.drawImage(stadiumImage(kick, camera), 0, 0);
+  const build = phase === 'buildup' ? state.buildUp : null;
   const aiming = phase === 'aim';
   const flying = phase === 'flight';
   const result = phase === 'kickResult';
@@ -649,42 +777,59 @@ export function drawScene(ctx, state) {
   const limit = kick.distance * (cover ? 1 : kick.stage.preview);
   const straightLimit = cover ? limit + 5.75 : limit;
   const showRibbons = aiming || flying || result;
+  const tags = build ? paintBuildUpLanes(ctx, camera, build) : null;
+  const obstacles = build ? [] : undefined;
+  if (cover) paintCompletedPassTrail(ctx, camera, state.buildUp);
   if (aiming) paintFan(ctx, camera, keeper, kick.stage.keeper.fan, kick.stage.number !== 4);
   if (showRibbons) {
     trajectoryPass(ctx, camera, straight, straightLimit, true, true, flying);
     trajectoryPass(ctx, camera, trajectory, limit, true, false);
   }
-  paintTeamShape(ctx, camera, state, aiming, flying, time);
+  paintTeamShape(ctx, camera, state, aiming, flying, time, obstacles);
   const diving = Math.abs(keeper.dive) > .34;
   const keeperGround = camera.kick(keeper.x, 0, keeper.z);
   const keeperHeight = camera.kick(keeper.x, keeper.height * .31, keeper.z)[1];
   paintPlayer(ctx, keeperGround, camera.scale(keeper.x) * 1.12 * KEEPER_SCALE,
     kick.stage.keeper.kit, diving ? 'dive' : 'ready',
-    { num: '1', lift: diving ? keeperGround[1] - keeperHeight : 0, skin: '#cf9a79', facing: diving ? -Math.sign(keeper.dive) : 1 });
+    { num: '1', obstacles, lift: diving ? keeperGround[1] - keeperHeight : 0, skin: '#cf9a79', facing: diving ? -Math.sign(keeper.dive) : 1 });
   if (aiming) paintTarget(ctx, camera, state);
-  const ball = cover ? trajectory.goal : state.ball ?? trajectory.points[0];
-  if (!cover && ball.z > WALL_DISTANCE) paintBall(ctx, camera, ball, flying);
+  const passLift = build?.active?.lane ? Math.sin(Math.PI * build.active.age / build.active.time) * .34 : 0;
+  const ball = build ? { ...build.ball, y: .11 + passLift, t: build.elapsed } :
+    cover ? trajectory.goal : state.ball ?? trajectory.points[0];
+  if (!build && !cover && ball.z > WALL_DISTANCE) paintBall(ctx, camera, ball, flying);
   const skins = ['#d29a71', '#986143', '#e5aa85', '#ab7155', '#d9ad7f'];
   const wall = wallPositions(kick);
   const middle = (wall.length - 1) / 2;
   const wallCenter = (wall[0].x + wall.at(-1).x) / 2;
   for (const member of wall) {
     const jump = wallReach(kick, member.index, time) - 1.76;
-    const renderX = wallCenter + (member.x - wallCenter) * 2.65;
+    const renderX = wallCenter + (member.x - wallCenter) * 2.65 + (cover ? 5.8 : 0);
     const renderZ = member.z + (member.index - middle) * .45;
     const ground = camera.kick(renderX, 0, renderZ);
     const [, altitude] = camera.kick(renderX, jump, renderZ);
+    if (cover) ground[0] += (member.index - middle) * 14;
     paintPlayer(ctx, ground, camera.scale(renderX) * .92 * OUTFIELD_SCALE, EMBER, jump > .10 ? 'jump' : 'stand',
-      { num: String(4 + member.index), lift: ground[1] - altitude, skin: skins[member.index], facing: -1 });
+      { num: String(4 + member.index), obstacles, lift: ground[1] - altitude, skin: skins[member.index], facing: -1 });
   }
   if (showRibbons) {
     trajectoryPass(ctx, camera, straight, straightLimit, false, true, flying);
     trajectoryPass(ctx, camera, trajectory, limit, false, false);
   }
-  paintPlayer(ctx, camera.kick(kick.origin - .9, 0, -.8), camera.scale(kick.origin - .9) * 1.16 * OUTFIELD_SCALE, AZURE,
-    flying || result || phase === 'fulltime' ? 'kick' : 'stand', { num: '10', skin: '#cc9374' });
-  if (!cover && ball.z <= WALL_DISTANCE) paintBall(ctx, camera, ball, flying);
+  const shooter = build?.kicker ?? { x: kick.origin - .9, z: -.8 };
+  paintPlayer(ctx, camera.kick(shooter.x, 0, shooter.z), camera.scale(shooter.x) * 1.16 * OUTFIELD_SCALE, AZURE,
+    flying || result || phase === 'fulltime' ? 'kick' : 'stand', { num: '10', obstacles, skin: '#cc9374' });
+  if (build) {
+    const runner = build.active?.lane?.player ?? passLanes(build)[build.selected].player;
+    const nearest = build.pressers.reduce((a, b) =>
+      Math.hypot(a.x - runner.x, a.z - runner.z) <= Math.hypot(b.x - runner.x, b.z - runner.z) ? a : b);
+    paintStaminaBar(ctx, camera, runner, '#deff82', obstacles);
+    paintStaminaBar(ctx, camera, nearest, '#ff9c76', obstacles);
+    paintBall(ctx, camera, ball, false);
+    const [x, y] = camera.kick(ball.x, ball.y, ball.z);
+    obstacles.push({ left: x - 13, right: x + 13, top: y - 13, bottom: y + 13 });
+  } else if (!cover && ball.z <= WALL_DISTANCE) paintBall(ctx, camera, ball, flying);
   paintWeather(ctx, kick.stage, state.elapsed ?? 0);
+  if (tags?.length) paintBuildUpTags(ctx, tags, obstacles);
   if (cover) paintBall(ctx, camera, ball, flying);
   return camera;
 }

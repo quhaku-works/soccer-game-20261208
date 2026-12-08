@@ -1,6 +1,7 @@
 import { BADGES, STAGES, clamp } from './config.js';
 import { formatClearance, formatSpin, formatWind } from './physics.js';
 import { cupStats } from './match.js';
+import { PASS_LANES, passLanes } from './buildup.js';
 
 const INK = '#f0f9ef';
 const DIM = '#a9bfc7';
@@ -130,14 +131,41 @@ function slider(ctx, label, value, ratio, id, x, y, w, accent, center = false) {
   hitAreas.push({ id, x: x - 10, y: y + 11, w: w + 20, h: 64, track: x, length: w });
 }
 
+function drawBuildUpDock(ctx, move) {
+  panel(ctx, 37, 660, 1206, 118, '#0a1422f5', '#b2d2d87d', 10);
+  const active = move.status === 'passing' || move.status === 'carrying';
+  text(ctx, move.status === 'carrying' ? 'CONTROLLED · SETTING THE SHOT' : `PASS ${Math.min(2, move.history.length + 1)}/2`,
+    61, 688, { mono: true, color: CYAN, size: 16 });
+  text(ctx, active ? 'BALL IN PLAY' : '← → SELECT   SPACE PASS', 653, 688,
+    { mono: true, color: DIM, size: 12, align: 'right' });
+  for (const [i, lane] of PASS_LANES.entries()) {
+    button(ctx, `${i + 1}  ${lane.label}`, `pass-${lane.id}`, 60 + i * 200, 700, 193, 52, move.selected === i);
+  }
+  const runner = move.active?.lane?.player ?? passLanes(move)[move.selected].player;
+  const presser = Math.min(...move.pressers.map(actor => actor.stamina));
+  for (const [i, [label, fraction, color]] of [
+    [`STAMINA ${Math.round(move.kicker.stamina)}%`, move.kicker.stamina / 100, ACCENT],
+    [`PRESS ${Math.round(move.pressure * 100)}%`, move.pressure, RED],
+  ].entries()) {
+    const x = 714 + i * 261;
+    text(ctx, label, x, 711, { mono: true, color, size: 19 });
+    rect(ctx, x, 729, 218, 5, '#425665');
+    rect(ctx, x, 729, 218 * fraction, 5, color);
+  }
+  text(ctx, `RUNNER ${Math.round(runner.stamina)}%`, 714, 755, { mono: true, color: DIM, size: 13 });
+  text(ctx, `PRESSER STAMINA ${Math.round(presser)}%`, 975, 755, { mono: true, color: DIM, size: 13 });
+}
+
 function drawDock(ctx, state) {
   const { kick, trajectory } = state;
+  const minAngle = kick.minAngle ?? 14;
+  const maxAngle = kick.maxAngle ?? 34;
   panel(ctx, 37, 660, 1206, 118, '#0a1422f5', '#b2d2d87d', 10);
   rect(ctx, 57, 660, 109, 3, CYAN);
   rect(ctx, 353, 660, 109, 3, ACCENT);
   rect(ctx, 649, 660, 109, 3, '#f3cf76');
   for (const x of [327, 623, 923]) rect(ctx, x, 678, 1, 82, BORDER);
-  slider(ctx, 'ANGLE', `${kick.angle}°`, (kick.angle - 14) / 20, 'angle', 62, 690, 225, CYAN);
+  slider(ctx, 'ANGLE', `${kick.angle}°`, (kick.angle - minAngle) / (maxAngle - minAngle), 'angle', 62, 690, 225, CYAN);
   slider(ctx, 'SPIN', formatSpin(kick.spin), (kick.spin / kick.spinLimit + 1) / 2, 'spin', 356, 690, 225, ACCENT, true);
   text(ctx, `STAMINA ${kick.stamina}%`, 581, 690, { size: 13, color: ACCENT, mono: true, align: 'right' });
   text(ctx, 'WIND', 652, 690, { size: 13, color: DIM, mono: true });
@@ -146,6 +174,7 @@ function drawDock(ctx, state) {
   text(ctx, `DRIFT ${drift < 0 ? '−' : drift > 0 ? '+' : ''}${Math.abs(drift).toFixed(1)}m`, 652, 751, { size: 16, color: DIM, mono: true });
   button(ctx, 'STRIKE', 'strike', 953, 681, 266, 61, true, 'SPACE');
   text(ctx, `KICK ${kick.index + 1}/3`, 1086, 763, { align: 'center', size: 13, color: DIM, mono: true });
+  if (kick.move) text(ctx, `MOVE: ${kick.move.label}`, 62, 770, { size: 12, color: CYAN, mono: true });
 }
 
 function shade(ctx, color) {
@@ -321,6 +350,11 @@ function drawFullTime(ctx, state, champion) {
     text(ctx, 'BADGE', 108, 740, { size: 14, color: DIM, mono: true });
     text(ctx, badge, 174, 740, { size: 17, color: ACCENT, mono: true });
   }
+  if (record?.move) {
+    const move = record.move;
+    text(ctx, `PASSES ${move.passes}/2  ·  ${move.intercepted ? 'PRESSED' : 'PRESS BEATEN'}  ·  MOVE GRADE ${move.grade}`,
+      108, 721, { size: 14, color: CYAN, mono: true });
+  }
   if (champion) text(ctx, `BADGES ${stats.badges.size}/12`, 625, 740, { size: 17, color: ACCENT, mono: true });
   const label = champion ? 'PLAY AGAIN' : !won ? 'RETRY MATCH' : stage.number === 8 ? 'LIFT THE CUP' : `NEXT MATCH ${stage.number + 1}/8`;
   button(ctx, label, champion ? 'newCup' : won ? 'advance' : 'retry', 876, 660, 295, 56, true, 'ENTER');
@@ -346,6 +380,7 @@ export function drawHud(ctx, state, camera) {
   else if (phase === 'fulltime' || phase === 'champion') drawFullTime(ctx, state, phase === 'champion');
   else {
     drawScoreboard(ctx, state);
+    if (phase === 'buildup') drawBuildUpDock(ctx, state.buildUp);
     if (phase === 'aim') drawDock(ctx, state);
     if (phase === 'flight') {
       flightLabels(ctx, state);
